@@ -235,7 +235,7 @@ smn_alloc_host(const char *hostname, const char *mon_name,
 
 	host->last_used = timestamp;
 	host->timeout = NSM_TIMEOUT;
-	host->retries = 100;		/* force address retry */
+	host->retries = 0;
 
 	return host;
 
@@ -722,13 +722,13 @@ notify_host(int sock, struct nsm_host *host)
 		/* don't rotate if there is only one addrinfo */
 		if (host->ai->ai_next != NULL) {
 			struct addrinfo *first = host->ai;
-			struct addrinfo **next = &host->ai;
+			struct addrinfo **next;
 
 			/* remove the first entry from the list */
 			host->ai = first->ai_next;
 			first->ai_next = NULL;
-			/* find the end of the list */
-			next = &first->ai_next;
+			/* find the end of the (new) list */
+			next = &host->ai;
 			while ( *next )
 				next = & (*next)->ai_next;
 			/* put first entry at end */
