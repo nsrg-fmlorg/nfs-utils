@@ -786,6 +786,7 @@ AC_CONFIG_FILES([
 	tools/nfs-fh-verify/Makefile
 	tools/rpcctl/Makefile
 	tools/nfsdclnts/Makefile
+	tools/nfsd-iomode-advisor/Makefile
 	tools/nfsconf/Makefile
 	tools/nfsdclddb/Makefile
 	utils/Makefile

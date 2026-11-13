@@ -20,6 +20,6 @@ if CONFIG_NFS_FH_VERIFY
 OPTDIRS += nfs-fh-verify
 endif
 
-SUBDIRS = locktest rpcdebug nlmtest mountstats nfs-iostat rpcctl nfsdclnts $(OPTDIRS)
+SUBDIRS = locktest rpcdebug nlmtest mountstats nfs-iostat rpcctl nfsdclnts nfsd-iomode-advisor $(OPTDIRS)
 
 MAINTAINERCLEANFILES = Makefile.in
