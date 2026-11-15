@@ -110,6 +110,7 @@ static bool path_lookup_error(int err)
  */
 
 #define INITIAL_MANAGED_GROUPS 100
+#define MANAGED_GROUPS_ERROR_TTL 5
 
 extern int use_ipaddr;
 extern int manage_gids;
@@ -189,6 +190,27 @@ static void auth_unix_ip(int f)
 
 }
 
+/* A directory-service error is not authoritative evidence of a missing user. */
+static int passwd_lookup_ttl(const struct passwd *pw, int err)
+{
+	if (pw)
+		return default_ttl;
+
+	/* getpwuid() implementations use these values for "not found". */
+	switch (err) {
+	case 0:
+	case ENOENT:
+	case ESRCH:
+	case EBADF:
+	case EPERM:
+		return default_ttl;
+	}
+
+	/* Answer the upcall, but let an active client trigger a new lookup soon. */
+	return default_ttl < MANAGED_GROUPS_ERROR_TTL ?
+		default_ttl : MANAGED_GROUPS_ERROR_TTL;
+}
+
 static void auth_unix_gid(int f)
 {
 	/* Request are
@@ -203,6 +225,7 @@ static void auth_unix_gid(int f)
 	gid_t *more_groups;
 	int ngroups;
 	int rv, i;
+	int ttl;
 	char buf[RPC_CHAN_BUF_SIZE], *bp;
 	int blen;
 
@@ -224,7 +247,9 @@ static void auth_unix_gid(int f)
 	if (qword_get_uint(&bp, &uid) != 0)
 		return;
 
+	errno = 0;
 	pw = getpwuid(uid);
+	ttl = passwd_lookup_ttl(pw, errno);
 	if (!pw)
 		rv = -1;
 	else {
@@ -244,7 +269,7 @@ static void auth_unix_gid(int f)
 
 	bp = buf; blen = sizeof(buf);
 	qword_adduint(&bp, &blen, uid);
-	qword_adduint(&bp, &blen, time(0) + default_ttl);
+	qword_adduint(&bp, &blen, time(0) + ttl);
 	if (rv >= 0) {
 		qword_adduint(&bp, &blen, ngroups);
 		for (i=0; i<ngroups; i++)
@@ -3163,7 +3188,7 @@ static int cache_nl_get_unix_gid_reqs(struct unix_gid_req **reqs_out,
 }
 
 static int nl_add_unix_gid(struct nl_msg *msg, uid_t uid, gid_t *groups,
-			   int ngroups)
+			   int ngroups, int ttl)
 {
 	struct nlattr *nest;
 	time_t now = time(0);
@@ -3174,7 +3199,7 @@ static int nl_add_unix_gid(struct nl_msg *msg, uid_t uid, gid_t *groups,
 		return -1;
 
 	if (nla_put_u32(msg, SUNRPC_A_UNIX_GID_UID, uid) < 0 ||
-	    nla_put_u64(msg, SUNRPC_A_UNIX_GID_EXPIRY, now + default_ttl) < 0)
+	    nla_put_u64(msg, SUNRPC_A_UNIX_GID_EXPIRY, now + ttl) < 0)
 		goto nla_failure;
 
 	if (ngroups >= 0) {
@@ -3231,9 +3256,12 @@ static void cache_nl_process_unix_gid(void)
 		int ngroups;
 		int rv;
 		int ret;
+		int ttl;
 
 		ngroups = groups_len;
+		errno = 0;
 		pw = getpwuid(uid);
+		ttl = passwd_lookup_ttl(pw, errno);
 		if (!pw) {
 			rv = -1;
 		} else {
@@ -3257,9 +3285,9 @@ static void cache_nl_process_unix_gid(void)
 		}
 
 		if (rv >= 0)
-			ret = nl_add_unix_gid(msg, uid, groups, ngroups);
+			ret = nl_add_unix_gid(msg, uid, groups, ngroups, ttl);
 		else
-			ret = nl_add_unix_gid(msg, uid, NULL, -1);
+			ret = nl_add_unix_gid(msg, uid, NULL, -1, ttl);
 
 		if (ret < 0) {
 			/* Flush current message and retry with a fresh one */
@@ -3271,9 +3299,9 @@ static void cache_nl_process_unix_gid(void)
 				goto out_free;
 
 			if (rv >= 0)
-				ret = nl_add_unix_gid(msg, uid, groups, ngroups);
+				ret = nl_add_unix_gid(msg, uid, groups, ngroups, ttl);
 			else
-				ret = nl_add_unix_gid(msg, uid, NULL, -1);
+				ret = nl_add_unix_gid(msg, uid, NULL, -1, ttl);
 			if (ret < 0)
 				xlog(L_WARNING, "%s: skipping oversized entry for uid %u",
 				     __func__, uid);
