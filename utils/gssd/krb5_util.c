@@ -435,7 +435,7 @@ gssd_get_single_krb5_cred(krb5_context context,
 	pthread_mutex_lock(&ple_lock);
 	if (ple->ccname && ple->endtime > now && !nocache && !force_renew) {
 		printerr(3, "%s(0x%lx): Credentials in CC '%s' are good until %s",
-			 __func__, tid, ple->ccname, ctime((time_t *)&ple->endtime));
+			 __func__, (unsigned long)tid, ple->ccname, ctime((time_t *)&ple->endtime));
 		code = 0;
 		pthread_mutex_unlock(&ple_lock);
 		goto out;
@@ -495,7 +495,7 @@ gssd_get_single_krb5_cred(krb5_context context,
 
 	code = 0;
 	printerr(2, "%s(0x%lx): principal '%s' ccache:'%s'\n",
-		__func__, tid, pname, ple->ccname);
+		__func__, (unsigned long)tid, pname, ple->ccname);
   out:
 	if (opts)
 		krb5_get_init_creds_opt_free(context, opts);
@@ -631,7 +631,7 @@ get_full_hostname(const char *inhost, char *outhost, int outhostlen)
 	retval = getaddrinfo(inhost, NULL, &hints, &addrs);
 	if (retval) {
 		printerr(1, "%s(0x%lx): getaddrinfo(%s) failed: %s\n",
-			 __func__, tid, inhost, gai_strerror(retval));
+			 __func__, (unsigned long)tid, inhost, gai_strerror(retval));
 		goto out;
 	}
 	strncpy(outhost, addrs->ai_canonname, outhostlen);
@@ -642,7 +642,7 @@ get_full_hostname(const char *inhost, char *outhost, int outhostlen)
 
 	if (get_verbosity() && strcmp(inhost, outhost))
 		printerr(1, "%s(0x%0lx): inhost '%s' different than outhost '%s'\n", 
-			 __func__, tid, inhost, outhost);
+			 __func__, (unsigned long)tid, inhost, outhost);
 
 	retval = 0;
 out:
@@ -990,7 +990,7 @@ find_keytab_entry(krb5_context context, krb5_keytab kt,
 					tried_upper = 1;
 				}
 			} else {
-				printerr(2, "find_keytab_entry(0x%lx): Success getting keytab entry for '%s'\n",tid, spn);
+				printerr(2, "find_keytab_entry(0x%lx): Success getting keytab entry for '%s'\n", (unsigned long)tid, spn);
 				retval = 0;
 				goto out;
 			}

@@ -186,7 +186,7 @@ do_downcall(int k5_fd, uid_t uid, struct authgss_private_data *pd,
 
 	if (get_verbosity() > 1)
 		printerr(2, "do_downcall(0x%lx): lifetime_rec=%s acceptor=%.*s\n",
-			tid, sec2time(lifetime_rec), (int)acceptor->length, (char *)acceptor->value);
+			(unsigned long)tid, sec2time(lifetime_rec), (int)acceptor->length, (char *)acceptor->value);
 	buf_size = sizeof(uid) + sizeof(timeout) + sizeof(pd->pd_seq_win) +
 		sizeof(pd->pd_ctx_hndl.length) + pd->pd_ctx_hndl.length +
 		sizeof(context_token->length) + context_token->length +
@@ -212,7 +212,7 @@ do_downcall(int k5_fd, uid_t uid, struct authgss_private_data *pd,
 	return;
 out_err:
 	free(buf);
-	printerr(1, "do_downcall(0x%lx): Failed to write downcall!\n", tid);
+	printerr(1, "do_downcall(0x%lx): Failed to write downcall!\n", (unsigned long)tid);
 	return;
 }
 
@@ -225,7 +225,7 @@ do_error_downcall(int k5_fd, uid_t uid, int err)
 	int	zero = 0;
 	pthread_t tid = pthread_self();
 
-	printerr(2, "do_error_downcall(0x%lx): uid %d err %d\n", tid, uid, err);
+	printerr(2, "do_error_downcall(0x%lx): uid %d err %d\n", (unsigned long)tid, uid, err);
 
 	if (WRITE_BYTES(&p, end, uid)) goto out_err;
 	if (WRITE_BYTES(&p, end, timeout)) goto out_err;
@@ -388,7 +388,7 @@ create_auth_rpc_client(struct clnt_info *clp,
 	/* create an rpc connection to the nfs server */
 
 	printerr(3, "create_auth_rpc_client(0x%lx): creating %s client for server %s\n", 
-		tid, clp->protocol, clp->servername);
+		(unsigned long)tid, clp->protocol, clp->servername);
 
 	protocol = IPPROTO_TCP;
 	if ((strcmp(clp->protocol, "udp")) == 0)
@@ -432,7 +432,7 @@ create_auth_rpc_client(struct clnt_info *clp,
 		tgtname = clp->servicename;
 
 	printerr(3, "create_auth_rpc_client(0x%lx): creating context with server %s\n", 
-		tid, tgtname);
+		(unsigned long)tid, tgtname);
 #ifdef HAVE_TIRPC_GSS_SECCREATE
 	memset(&req, 0, sizeof(req));
 	req.my_cred = sec.cred;
@@ -583,7 +583,7 @@ krb5_not_machine_creds(struct clnt_info *clp, uid_t uid, char *tgtname,
 	pthread_t tid = pthread_self();
 
 	printerr(2, "krb5_not_machine_creds(0x%lx): uid %d tgtname %s\n", 
-		tid, uid, tgtname);
+		(unsigned long)tid, uid, tgtname);
 
 	*chg_err = change_identity(uid);
 	if (*chg_err) {
@@ -632,7 +632,7 @@ krb5_use_machine_creds(struct clnt_info *clp, uid_t uid,
 	pthread_t tid = pthread_self();
 
 	printerr(2, "krb5_use_machine_creds(0x%lx): uid %d tgtname %s\n", 
-		tid, uid, tgtname);
+		(unsigned long)tid, uid, tgtname);
 
 	do {
 		gssd_refresh_krb5_machine_credential(clp->servername,
@@ -976,7 +976,7 @@ start_upcall_thread(void (*func)(struct clnt_upcall_info *), struct clnt_upcall_
 		return ret;
 	}
 	printerr(2, "start_upcall_thread(0x%lx): created thread id 0x%lx\n", 
-		tid, th);
+		(unsigned long)tid, (unsigned long)th);
 
 	tinfo->tid = th;
 	pthread_mutex_lock(&active_thread_list_lock);
@@ -1041,7 +1041,7 @@ handle_gssd_upcall(struct clnt_info *clp)
 	}
 	lbuf[lbuflen-1] = 0;
 
-	printerr(2, "\n%s(0x%lx): '%s' (%s)\n", __func__, tid,
+	printerr(2, "\n%s(0x%lx): '%s' (%s)\n", __func__, (unsigned long)tid,
 		 lbuf, clp->relpath);
 
 	for (p = strtok(lbuf, " "); p; p = strtok(NULL, " ")) {
