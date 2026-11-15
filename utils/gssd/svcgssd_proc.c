@@ -42,6 +42,11 @@
 #include <rpc/rpc.h>
 
 #include <pwd.h>
+#include <stdint.h>
+/* <search.h> and nfs_prot.h both define struct entry. */
+#define entry search_entry
+#include <search.h>
+#undef entry
 #include <stdio.h>
 #include <unistd.h>
 #include <ctype.h>
@@ -73,6 +78,109 @@ struct svc_cred {
 	int	cr_ngroups;
 	gid_t	cr_groups[NGROUPS];
 };
+
+struct pending_context {
+	uint64_t id;
+	gss_ctx_id_t ctx;
+};
+
+static void *pending_contexts;
+
+static int
+pending_context_compare(const void *a, const void *b)
+{
+	const struct pending_context *pa = a;
+	const struct pending_context *pb = b;
+
+	return (pa->id > pb->id) - (pa->id < pb->id);
+}
+
+static struct pending_context *
+pending_context_find(uint64_t id)
+{
+	struct pending_context key = { .id = id };
+	void *result;
+
+	result = tfind(&key, &pending_contexts, pending_context_compare);
+	return result ? *(struct pending_context **)result : NULL;
+}
+
+static int
+pending_context_new_id(uint64_t *id)
+{
+	unsigned char *p = (unsigned char *)id;
+	size_t done = 0;
+	ssize_t len;
+	int fd;
+
+	fd = open("/dev/urandom", O_RDONLY);
+	if (fd < 0)
+		return -1;
+	while (done < sizeof(*id)) {
+		len = read(fd, p + done, sizeof(*id) - done);
+		if (len > 0) {
+			done += len;
+			continue;
+		}
+		if (len < 0 && errno == EINTR)
+			continue;
+		close(fd);
+		return -1;
+	}
+	close(fd);
+	return 0;
+}
+
+static struct pending_context *
+pending_context_take(uint64_t id)
+{
+	struct pending_context *pending = pending_context_find(id);
+
+	if (pending)
+		tdelete(pending, &pending_contexts, pending_context_compare);
+	return pending;
+}
+
+static struct pending_context *
+pending_context_save(struct pending_context *pending, gss_ctx_id_t *ctx)
+{
+	void *result;
+
+	if (!pending) {
+		pending = calloc(1, sizeof(*pending));
+		if (!pending)
+			return NULL;
+		do {
+			if (pending_context_new_id(&pending->id) != 0) {
+				free(pending);
+				return NULL;
+			}
+		} while (pending->id == 0 ||
+			 pending_context_find(pending->id));
+	}
+
+	result = tsearch(pending, &pending_contexts,
+			 pending_context_compare);
+	if (!result) {
+		free(pending);
+		return NULL;
+	}
+	pending->ctx = *ctx;
+	*ctx = GSS_C_NO_CONTEXT;
+	return pending;
+}
+
+static void
+pending_context_discard(struct pending_context *pending)
+{
+	OM_uint32 min_stat;
+
+	tdelete(pending, &pending_contexts, pending_context_compare);
+	if (pending->ctx != GSS_C_NO_CONTEXT)
+		gss_delete_sec_context(&min_stat, &pending->ctx,
+				       GSS_C_NO_BUFFER);
+	free(pending);
+}
 
 static int
 do_svc_downcall(gss_buffer_desc *out_handle, struct svc_cred *cred,
@@ -337,11 +445,13 @@ handle_nullreq(char *cp) {
 	gss_ctx_id_t		ctx = GSS_C_NO_CONTEXT;
 	gss_name_t		client_name = NULL;
 	gss_OID			mech = GSS_C_NO_OID;
+	struct pending_context	*pending = NULL;
 	u_int32_t		maj_stat = GSS_S_FAILURE, min_stat = 0;
 	u_int32_t		ignore_min_stat;
 	struct svc_cred		cred;
 	int32_t			ctx_endtime;
 	char			*hostbased_name = NULL;
+	uint64_t		context_id;
 
 	printerr(1, "handling null request\n");
 
@@ -358,15 +468,21 @@ handle_nullreq(char *cp) {
 #endif
 
 	if (in_handle.length != 0) { /* CONTINUE_INIT case */
-		if (in_handle.length != sizeof(ctx)) {
+		if (in_handle.length != sizeof(context_id)) {
 			printerr(0, "WARNING: handle_nullreq: "
 				    "input handle has unexpected length %zd\n",
 				    in_handle.length);
+			maj_stat = GSS_S_NO_CONTEXT;
 			goto out_err;
 		}
-		/* in_handle is the context id stored in the out_handle
-		 * for the GSS_S_CONTINUE_NEEDED case below.  */
-		memcpy(&ctx, in_handle.value, in_handle.length);
+		memcpy(&context_id, in_handle.value, sizeof(context_id));
+		pending = pending_context_take(context_id);
+		if (!pending) {
+			maj_stat = GSS_S_NO_CONTEXT;
+			goto out_err;
+		}
+		ctx = pending->ctx;
+		pending->ctx = GSS_C_NO_CONTEXT;
 	}
 
 	if (svcgssd_limit_krb5_enctypes()) {
@@ -380,10 +496,19 @@ handle_nullreq(char *cp) {
 	if (maj_stat == GSS_S_CONTINUE_NEEDED) {
 		printerr(1, "gss_accept_sec_context GSS_S_CONTINUE_NEEDED\n");
 
-		/* Save the context handle for future calls */
-		out_handle.length = sizeof(ctx);
-		memcpy(out_handle.value, &ctx, sizeof(ctx));
-		goto continue_needed;
+		pending = pending_context_save(pending, &ctx);
+		if (!pending) {
+			maj_stat = GSS_S_FAILURE;
+			goto out_err;
+		}
+		out_handle.length = sizeof(pending->id);
+		memcpy(out_handle.value, &pending->id, out_handle.length);
+		if (send_response(&in_handle, &in_tok, maj_stat, min_stat,
+				  &out_handle, &out_tok) != 0) {
+			pending_context_discard(pending);
+			pending = NULL;
+		}
+		goto out;
 	}
 	else if (maj_stat != GSS_S_COMPLETE) {
 		printerr(1, "WARNING: gss_accept_sec_context failed\n");
@@ -402,11 +527,17 @@ handle_nullreq(char *cp) {
 		goto out_err;
 	}
 
-	/* Context complete. Pass handle_seq in out_handle to use
-	 * for context lookup in the kernel. */
-	handle_seq++;
-	out_handle.length = sizeof(handle_seq);
-	memcpy(out_handle.value, &handle_seq, sizeof(handle_seq));
+	/* Preserve the handle throughout a multi-step negotiation. */
+	if (pending) {
+		out_handle.length = sizeof(pending->id);
+		memcpy(out_handle.value, &pending->id, out_handle.length);
+		free(pending);
+		pending = NULL;
+	} else {
+		handle_seq++;
+		out_handle.length = sizeof(handle_seq);
+		memcpy(out_handle.value, &handle_seq, sizeof(handle_seq));
+	}
 
 	/* kernel needs ctx to calculate verifier on null response, so
 	 * must give it context before doing null call: */
@@ -421,7 +552,6 @@ handle_nullreq(char *cp) {
 
 	do_svc_downcall(&out_handle, &cred, mech, &ctx_token, ctx_endtime,
 			hostbased_name);
-continue_needed:
 	send_response(&in_handle, &in_tok, maj_stat, min_stat,
 			&out_handle, &out_tok);
 out:
@@ -436,6 +566,7 @@ out:
 	return;
 
 out_err:
+	free(pending);
 	if (ctx != GSS_C_NO_CONTEXT)
 		gss_delete_sec_context(&ignore_min_stat, &ctx, &ignore_out_tok);
 	send_response(&in_handle, &in_tok, maj_stat, min_stat,
