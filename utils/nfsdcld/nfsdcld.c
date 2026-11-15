@@ -819,12 +819,6 @@ main(int argc, char **argv)
 		return 1;
 	}
 
-	evbase = event_base_new();
-	if (evbase == NULL) {
-		fprintf(stderr, "%s: unable to allocate event base.\n", argv[0]);
-		free(progname);
-		return 1;
-	}
 	xlog_syslog(0);
 	xlog_stderr(1);
 
@@ -866,14 +860,18 @@ main(int argc, char **argv)
 	strlcat(pipepath, DEFAULT_CLD_PATH, sizeof(pipepath));
 
 	xlog_open(progname);
+	daemon_init(foreground);
 	if (!foreground) {
 		xlog_syslog(1);
 		xlog_stderr(0);
-		rc = daemon(0, 0);
-		if (rc) {
-			xlog(L_ERROR, "Unable to daemonize: %m");
-			goto out;
-		}
+	}
+
+	/* daemon_init() renumbers fds and would clobber the epoll fd. */
+	evbase = event_base_new();
+	if (evbase == NULL) {
+		xlog(L_ERROR, "unable to allocate event base.");
+		free(progname);
+		return 1;
 	}
 
 	/* drop all capabilities */
@@ -924,6 +922,8 @@ main(int argc, char **argv)
 
 	signal(SIGINT, sig_die);
 	signal(SIGTERM, sig_die);
+
+	daemon_ready();
 
 	xlog(D_GENERAL, "%s: Starting event dispatch handler.", __func__);
 	rc = event_base_dispatch(evbase);
