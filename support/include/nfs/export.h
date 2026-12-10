@@ -29,6 +29,14 @@
 #define NFSEXP_V4ROOT		0x10000
 #define NFSEXP_PNFS            0x20000
 /*
+ * Whether NFSv4 clients are shown the ACL principals RFC 8881 does not
+ * define (OWNER_RIGHTS@ and the like) in the acl and dacl attributes.
+ * Without either flag the server goes by what each client said in its
+ * EXCHANGE_ID.  Provisional values, of no upstream kernel.
+ */
+#define NFSEXP_EXTWHO_OLD	0x40000
+#define NFSEXP_EXTWHO_NEW	0x80000
+/*
  * All flags supported by the kernel before addition of the
  * export_features interface:
  */

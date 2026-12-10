@@ -478,6 +478,19 @@ devices. The default can be explicitly requested with the
 option.
 
 .TP
+.IR extwho= old|new
+NFSv4 ACLs may carry principals RFC 8881 does not define, such as
+OWNER_RIGHTS@.  A client that cannot handle them can lose them when it
+reads an ACL and sets it back, so by default the server shows them in
+the acl and dacl attributes only to an NFSv4.1 or later client that
+said in its EXCHANGE_ID that it handles them.
+.I extwho=old
+hides them from the clients of this export even when they say so, and
+.I extwho=new
+shows them to every client of this export, NFSv4.0 included.  The flag
+the clients send is provisional, and so is this option.
+
+.TP
 .IR read_io= buffered|dontcache|direct
 This option selects the I/O mode the server uses for NFS READ requests
 to this export:
