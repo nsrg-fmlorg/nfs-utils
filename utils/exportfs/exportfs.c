@@ -716,6 +716,10 @@ dump(int verbose, int export_format)
 				c = dumpopt(c, "no_acl");
 			if (ep->e_flags & NFSEXP_PNFS)
 				c = dumpopt(c, "pnfs");
+			if (ep->e_flags & NFSEXP_EXTWHO_OLD)
+				c = dumpopt(c, "extwho=old");
+			if (ep->e_flags & NFSEXP_EXTWHO_NEW)
+				c = dumpopt(c, "extwho=new");
 			if (ep->e_flags & NFSEXP_FSID)
 				c = dumpopt(c, "fsid=%d", ep->e_fsid);
 			if (ep->e_uuid)

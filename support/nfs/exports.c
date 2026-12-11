@@ -310,6 +310,10 @@ putexportent(struct exportent *ep)
 	if (ep->e_flags & NFSEXP_SECURITY_LABEL)
 		fprintf(fp, "security_label,");
 	fprintf(fp, "%spnfs,", (ep->e_flags & NFSEXP_PNFS)? "" : "no_");
+	if (ep->e_flags & NFSEXP_EXTWHO_OLD)
+		fprintf(fp, "extwho=old,");
+	if (ep->e_flags & NFSEXP_EXTWHO_NEW)
+		fprintf(fp, "extwho=new,");
 	if (ep->e_flags & NFSEXP_FSID) {
 		fprintf(fp, "fsid=%d,", ep->e_fsid);
 	}
@@ -717,6 +721,13 @@ parseopts(char *cp, struct exportent *ep, int warn, int *had_subtree_opt_ptr)
 			setflags(NFSEXP_PNFS, active, ep);
 		else if (!strcmp(opt, "no_pnfs"))
 			clearflags(NFSEXP_PNFS, active, ep);
+		else if (!strcmp(opt, "extwho=old")) {
+			clearflags(NFSEXP_EXTWHO_NEW, active, ep);
+			setflags(NFSEXP_EXTWHO_OLD, active, ep);
+		} else if (!strcmp(opt, "extwho=new")) {
+			clearflags(NFSEXP_EXTWHO_OLD, active, ep);
+			setflags(NFSEXP_EXTWHO_NEW, active, ep);
+		}
 		else if (strncmp(opt, "anonuid=", 8) == 0) {
 			char *oe;
 			ep->e_anonuid = strtol(opt+8, &oe, 10);
